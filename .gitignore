@@ -1,0 +1,13 @@
+# Datasets, videos and models are never committed
+data/
+runs/
+findings/
+reports/
+logs/
+venv/
+venv315/
+*.pt
+*.mp4
+*.mov
+__pycache__/
+.DS_Store

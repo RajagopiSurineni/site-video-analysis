@@ -1,0 +1,53 @@
+{
+  "project": "site-video-analysis",
+  "paths": {
+    "bd3_original_train": "data/bd3_original/train",
+    "bd3_clean": "data/bd3_clean",
+    "ziya_test_set": "data/ziya_test_set",
+    "own_videos": "data/own_videos",
+    "train_runs": "runs/bd3_resnet18",
+    "findings": "findings",
+    "reports": "reports",
+    "logs": "logs"
+  },
+  "training": {
+    "img_size": 256,
+    "epochs": 8,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "seed": 7,
+    "workers": 2
+  },
+  "cleaning": {
+    "near_duplicate_threshold": 4,
+    "split": [
+      0.7,
+      0.15,
+      0.15
+    ],
+    "seed": 7
+  },
+  "video_stage": {
+    "frames_per_second": 1,
+    "min_frames": 2,
+    "max_speed": 0.5,
+    "max_minutes": 20
+  },
+  "privacy": {
+    "videos_leave_machine": false,
+    "cloud_ai_allowed": "unknown: decision pending with client"
+  },
+  "image_stage": {
+    "model": "runs/dino/best_model.pt",
+    "threshold": 0.7,
+    "tile_above_px": 640,
+    "min_tile_px": 224,
+    "max_tile_px": 512,
+    "tile_overlap": 0.25,
+    "max_side_px": 2048,
+    "port": 8000,
+    "clear_threshold": 0.7,
+    "helper_model": "runs/v5/best_model.pt",
+    "helper_threshold": 0.8
+  }
+}
