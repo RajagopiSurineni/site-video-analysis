@@ -8,6 +8,7 @@ Three sources, each independent (if one fails, the others still run; run again t
   dtd        marbled, veined and decorative patterns (Oxford DTD). For research purposes: internal POC use only.
 Saved in data/clean_tiles_web/<source>_<kind>/.
 """
+
 import argparse
 import csv
 import io
@@ -33,10 +34,14 @@ DAMAGED = ("damage", "broken", "crack", "dirty", "worn", "moss", "rust", "roof")
 
 
 def open_url(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "site-video-analysis/1.0"}), timeout=90)
+    """Open a web address."""
+    return urllib.request.urlopen(
+        urllib.request.Request(url, headers={"User-Agent": "site-video-analysis/1.0"}), timeout=90
+    )
 
 
 def save(data, path, side=640):
+    """Save a downloaded picture as a smaller JPG. False when it is too small to use."""
     im = Image.open(io.BytesIO(data)).convert("RGB")
     if min(im.size) < 150:
         return False
@@ -60,7 +65,12 @@ def from_tar(url, source, quota):
                 print(f"  read {read} files, kept {sum(seen.values())}", flush=True)
             p = Path(m.name)
             kind = p.parent.name
-            if not m.isfile() or kind not in quota or p.name.startswith(".") or p.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+            if (
+                not m.isfile()
+                or kind not in quota
+                or p.name.startswith(".")
+                or p.suffix.lower() not in (".jpg", ".jpeg", ".png")
+            ):
                 continue
             if seen[kind] >= quota[kind]:
                 if all(seen[k] >= n for k, n in quota.items()):
@@ -75,6 +85,7 @@ def from_tar(url, source, quota):
 
 
 def ambientcg():
+    """Fetch the ambientCG textures that show no damage."""
     found = {}
     for kind in ACG_KINDS:
         q = urllib.parse.urlencode({"type": "Material", "q": kind, "include": "tagData", "limit": 100})
@@ -105,7 +116,12 @@ def ambientcg():
 
 
 def main():
-    jobs = {"ambientcg": ambientcg, "dtd": lambda: from_tar(DTD, "dtd", DTD_KINDS), "minc": lambda: from_tar(MINC, "minc", MINC_KINDS)}
+    """Run the three downloads and list the sources."""
+    jobs = {
+        "ambientcg": ambientcg,
+        "dtd": lambda: from_tar(DTD, "dtd", DTD_KINDS),
+        "minc": lambda: from_tar(MINC, "minc", MINC_KINDS),
+    }
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=list(jobs))
     a = ap.parse_args()

@@ -10,6 +10,7 @@ Writes:
 Label mapping (our decision, not from the dataset): Hairline -> minor_crack, Wide and Irregular -> major_crack.
 Exact duplicate photos are used once. data/combined and data/crack_holdout are rebuilt on every run.
 """
+
 import csv
 import hashlib
 import random
@@ -22,11 +23,17 @@ MAP = {"Hairline": "minor_crack", "Irregular Cracks": "major_crack", "Wide Crack
 EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
 
+def count(folder):
+    """Number of photos in a folder and its sub-folders."""
+    return sum(1 for p in folder.rglob("*") if p.suffix.lower() in EXT)
+
+
 def main():
+    """Build data/combined and data/crack_holdout."""
     for need in [BD3 / "train", BD3 / "val", BD3 / "test"] + [SRC / f for f in MAP]:
         if not need.is_dir():
             raise SystemExit(f"Missing folder: {need}")
-    for d in (OUT, HOLD):                                  # generated folders only
+    for d in (OUT, HOLD):  # generated folders only
         if d.exists():
             shutil.rmtree(d)
     for split in ("train", "val", "test"):
@@ -36,7 +43,7 @@ def main():
     for folder, label in MAP.items():
         unique = []
         for f in sorted(p for p in (SRC / folder).iterdir() if p.suffix.lower() in EXT):
-            digest = hashlib.md5(f.read_bytes()).hexdigest()
+            digest = hashlib.md5(f.read_bytes(), usedforsecurity=False).hexdigest()
             if digest in seen:
                 rows.append([f"{folder}/{f.name}", label, "skipped: duplicate"])
             else:
@@ -52,9 +59,8 @@ def main():
             rows.append([f"{folder}/{f.name}", label, "holdout" if held else "train"])
     with open(OUT / "crack_set_manifest.csv", "w", newline="") as fh:
         csv.writer(fh).writerows([["file", "label", "used_for"]] + rows)
-    count = lambda d: sum(1 for p in d.rglob("*") if p.suffix.lower() in EXT)
-    print(f"Crack set: {sum(r[2] == 'train' for r in rows)} for training, {sum(r[2] == 'holdout' for r in rows)} held out, "
-          f"{sum(r[2].startswith('skipped') for r in rows)} duplicates skipped")
+    train, held, skipped = (sum(r[2].startswith(use) for r in rows) for use in ("train", "holdout", "skipped"))
+    print(f"Crack set: {train} for training, {held} held out, {skipped} duplicates skipped")
     print(f"Combined: train {count(OUT / 'train')}, val {count(OUT / 'val')}, test {count(OUT / 'test')}")
 
 

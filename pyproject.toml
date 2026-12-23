@@ -1,0 +1,29 @@
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+src = ["scripts"]
+extend-exclude = ["data", "runs", "reports", "venv", "venv315"]
+
+[tool.ruff.lint]
+# E, W, F: errors and style; B: likely bugs; I: import order; UP: modern Python; S: security; C90: complexity; D10: descriptions
+select = ["E", "W", "F", "B", "I", "UP", "S", "C90", "D101", "D102", "D103"]
+ignore = ["S311"]       # random numbers here split datasets; they protect nothing
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "D101", "D102", "D103"]
+# Dataset scripts that were each run once to build data/v3 to data/v5. Kept as they ran, so the data can be explained.
+"scripts/clean_bd3.py" = ["C901"]
+"scripts/add_sdnet.py" = ["C901"]
+"scripts/add_not_a_wall.py" = ["C901"]
+"scripts/add_tiles.py" = ["C901"]
+# These two download from fixed https addresses written in the script.
+"scripts/get_not_a_wall.py" = ["C901", "S310"]
+"scripts/get_tiles.py" = ["C901", "S310"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+markers = ["models: uses the trained models, so it needs the GPU and the runs/ folder"]

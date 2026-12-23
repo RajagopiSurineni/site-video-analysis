@@ -1,0 +1,4 @@
+# Only for working on the code: automatic tests and the code checker.
+#   venv/bin/uv pip install -p venv315 -r requirements-dev.txt
+pytest
+ruff

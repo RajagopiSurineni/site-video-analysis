@@ -5,6 +5,7 @@ Only the pictures needed are downloaded, not the whole dataset. Each one is crop
 data/not_a_wall_web/<object>/. Safe to stop and run again: pictures already saved are kept.
 Open Images lists its pictures as CC BY 2.0; sources.csv records every picture used, so its author can be looked up.
 """
+
 import argparse
 import csv
 import io
@@ -20,20 +21,58 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT, CACHE = ROOT / "data/not_a_wall_web", ROOT / "data/external/openimages"
 G = "https://storage.googleapis.com/openimages/"
 NAMES = G + "v7/oidv7-class-descriptions-boxable.csv"
-BOXES = {"validation": G + "v5/validation-annotations-bbox.csv", "test": G + "v5/test-annotations-bbox.csv",
-         "train": G + "v6/oidv6-train-annotations-bbox.csv"}
+BOXES = {
+    "validation": G + "v5/validation-annotations-bbox.csv",
+    "test": G + "v5/test-annotations-bbox.csv",
+    "train": G + "v6/oidv6-train-annotations-bbox.csv",
+}
 IMAGE = "https://open-images-dataset.s3.amazonaws.com/{split}/{id}.jpg"
-WANTED = ["Window", "Window blind", "Curtain", "Ceiling fan", "Mechanical fan", "Cupboard", "Cabinetry",
-          "Bathroom cabinet", "Wardrobe", "Closet", "Chest of drawers", "Door", "Door handle", "Light switch",
-          "Power plugs and sockets", "Lamp", "Light bulb", "Mirror", "Shelf", "Countertop", "Sink", "Tap", "Toilet",
-          "Bathtub", "Shower", "Refrigerator", "Oven", "Heater", "Stairs", "Bed", "Couch", "Chair", "Table"]
+WANTED = [
+    "Window",
+    "Window blind",
+    "Curtain",
+    "Ceiling fan",
+    "Mechanical fan",
+    "Cupboard",
+    "Cabinetry",
+    "Bathroom cabinet",
+    "Wardrobe",
+    "Closet",
+    "Chest of drawers",
+    "Door",
+    "Door handle",
+    "Light switch",
+    "Power plugs and sockets",
+    "Lamp",
+    "Light bulb",
+    "Mirror",
+    "Shelf",
+    "Countertop",
+    "Sink",
+    "Tap",
+    "Toilet",
+    "Bathtub",
+    "Shower",
+    "Refrigerator",
+    "Oven",
+    "Heater",
+    "Stairs",
+    "Bed",
+    "Couch",
+    "Chair",
+    "Table",
+]
 
 
 def open_url(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "site-video-analysis"}), timeout=60)
+    """Open a web address."""
+    return urllib.request.urlopen(
+        urllib.request.Request(url, headers={"User-Agent": "site-video-analysis"}), timeout=60
+    )
 
 
 def cached(url):
+    """Download a list once and keep it."""
     path = CACHE / url.rsplit("/", 1)[1]
     if not path.exists():
         print(f"Downloading {path.name} ...", flush=True)
@@ -62,6 +101,7 @@ def collect(lines, split, names, picks, used, limit):
 
 
 def fetch(job):
+    """Download one picture and cut out the object."""
     name, (split, iid, x0, y0, x1, y1) = job
     dst = OUT / name.replace(" ", "_").lower() / f"{split}_{iid}.jpg"
     if not dst.exists():
@@ -81,6 +121,7 @@ def fetch(job):
 
 
 def main():
+    """Choose the pictures, download them and list their sources."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-class", type=int, default=150)
     ap.add_argument("--no-train", action="store_true", help="skip the large train list (fewer fans, switches, ...)")
@@ -100,8 +141,11 @@ def main():
             collect(fh, split, names, picks, used, a.per_class)
     short = {i: n for i, n in names.items() if len(picks[n]) < a.per_class}
     if short and not a.no_train:
-        print("Looking for more in the large train list (read online, not saved; can take several minutes):",
-              ", ".join(short.values()), flush=True)
+        print(
+            "Looking for more in the large train list (read online, not saved; can take several minutes):",
+            ", ".join(short.values()),
+            flush=True,
+        )
         with open_url(BOXES["train"]) as r:
             collect(io.TextIOWrapper(r, encoding="utf-8"), "train", short, picks, used, a.per_class)
 

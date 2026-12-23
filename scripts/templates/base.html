@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ meta.title }}</title>
+<style>
+body{font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f6f7f9;color:#1f2933}
+header{background:#1f2933;color:#fff;padding:24px 32px}
+header h1{margin:0 0 4px;font-size:22px}
+header p{margin:0;opacity:.8}
+main{padding:24px 32px;max-width:1200px;margin:auto}
+h2{font-size:18px;margin:30px 0 10px}
+.summary{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.summary div,.panel,table{background:#fff;border-radius:8px;box-shadow:0 1px 2px #0001}
+.summary div{padding:12px 18px}
+.summary b{font-size:22px;display:block}
+.note{background:#fff8e6;border-left:4px solid #e3a008;padding:10px 14px;border-radius:4px}
+.stop{background:#fde8e8;border-color:#b91c1c}
+.panel{padding:12px 16px}
+.panel svg{width:100%;height:auto;display:block}
+.panel text{font-size:12px;fill:#52606d}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;margin-top:20px}
+.card{background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px #0002;break-inside:avoid;scroll-margin-top:16px}
+.card img{width:100%;height:240px;object-fit:contain;background:#111;display:block}
+.card h3{margin:0 0 6px;font-size:15px;word-break:break-all}
+.body{padding:12px 16px}
+.body p{margin:4px 0}
+ul{margin:6px 0;padding-left:18px}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-weight:600;font-size:13px}
+.badge i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.defect{background:#fde8e8;color:#9b1c1c}
+.no_defect{background:#def7ec;color:#03543f}
+.unsure{background:#fdf6b2;color:#723b13}
+.not_wall,.error{background:#e5e7eb;color:#374151}
+.small{font-size:12.5px;color:#52606d}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td,th{text-align:left;padding:8px 12px;border-bottom:1px solid #e4e7eb;vertical-align:top}
+th{color:#52606d}
+@media print{
+  header{background:none;color:#000;padding:0 0 8px}
+  main{padding:0}
+  .card img{height:180px}
+  .grid{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<header><h1>{{ meta.title }}</h1><p>{% block subtitle %}{% endblock %}</p></header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

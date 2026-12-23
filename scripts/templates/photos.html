@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block subtitle %}Image defect screening · {{ meta.created }} · {{ meta.images }} image(s){% endblock %}
+{% block content %}
+<div class="summary">
+  <div><b>{{ meta.counts.defect }}</b>defect found</div>
+  <div><b>{{ meta.counts.unsure }}</b>unsure: review</div>
+  <div><b>{{ meta.counts.no_defect }}</b>no defect detected</div>
+  <div><b>{{ meta.counts.not_wall }}</b>not checked: not a wall</div>
+  <div><b>{{ meta.counts.error }}</b>could not read</div>
+</div>
+<p class="note">{{ meta.disclaimer }}</p>
+<div class="grid">
+{% for it in items %}
+{% if it.status == "error" %}
+<article class="card"><div class="body">
+  <h3>{{ it.file }}</h3><p class="badge error">Could not read</p><p>{{ it.error }}</p>
+</div></article>
+{% else %}
+<article class="card">
+  <a href="{{ it.marked }}" target="_blank"><img src="{{ it.marked }}" alt="{{ it.file }}"></a>
+  <div class="body">
+    <h3>{{ it.file }}</h3>
+    <p class="badge {{ it.status }}">{{ status_text[it.status] }}{% if it.status not in ("no_defect", "not_wall") %}: {{ it.primary_label }}{% endif %} · {{ it.confidence|percent }}</p>
+    <ul>
+    {% for d in it.defects %}
+      <li><b>{{ d.label }}</b> {{ d.score|percent }}{% if d.hint %} · {{ d.hint }}{% endif %}{% if d.low_priority %} · low priority for new interiors{% endif %}</li>
+    {% else %}
+      <li>No defect class above the threshold</li>
+    {% endfor %}
+    </ul>
+    {% if it.low_detail %}<p class="note">{{ low_detail_note }}</p>{% endif %}
+    <p class="small">Whole image, top 3: {% for t in it.top3_whole_image %}{{ t.class }} {{ t.p|percent }}{{ ", " if not loop.last }}{% endfor %}<br>
+      {{ it.width }}×{{ it.height }} px, {% if it.tiles %}{{ it.tiles }} tiles checked, {{ it.boxes|length }} marked, {{ it.skipped_tiles }} skipped as not a wall{% else %}judged as a whole photo{% endif %}{% if it.heat %}; shaded position is approximate{% endif %} ·
+      <a href="{{ it.image }}" target="_blank">original</a></p>
+    <p class="small">Inspector review: ☐ confirmed ☐ rejected ☐ edited</p>
+  </div>
+</article>
+{% endif %}
+{% endfor %}
+</div>
+<p class="small">Model: {{ meta.model }} · threshold {{ meta.threshold }} · device {{ meta.device }}.
+Crack width is not measured, so cracks are not graded as major or minor.</p>
+{% endblock %}

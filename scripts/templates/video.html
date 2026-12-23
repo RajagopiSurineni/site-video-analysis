@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% macro card(x) %}
+<article class="card" id="f{{ x.no }}">
+  <a class="pic" data-orig="{{ x.image }}" href="{{ x.marked }}" target="_blank"><img src="{{ x.marked }}" alt="{{ x.file }}"></a>
+  <div class="body">
+    <p class="badge {{ x.status }}"><i style="background:{{ colours[x.primary] }}"></i>{{ x.no }}. {{ x.primary_label }} · {{ x.confidence|percent }}</p>
+    <p class="when">{% if x.room %}<b>{{ x.room }}</b> · {% endif %}{{ x.when }}</p>
+    <p class="small">{% if x.frames > 1 %}seen in {{ x.frames }} frames{% else %}seen in one frame only{% endif %}{% if x.visits|length > 1 %}, filmed {{ x.visits|length }} times{% endif %} · picture at {{ clock(x.t_best) }} · <a href="{{ x.image }}" target="_blank">close-up</a></p>
+    {% if x.also %}
+    <p class="small">Also seen here: {% for k in x.also %}{% if k.marked %}<a href="{{ k.marked }}" target="_blank">{{ k.label }} ({{ clock(k.t) }})</a>{% else %}{{ k.label }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</p>
+    {% endif %}
+    {% if x.primary == "check" %}<p class="small">Marked mainly by the second model, so the type is not named.</p>{% endif %}
+    {% if x.primary == "unclear" %}<p class="small">Damage was seen, but the type is not clear.</p>{% endif %}
+    {% if x.low_priority %}<p class="small">Low priority for new interiors</p>{% endif %}
+    <p class="small">Inspector review: ☐ confirmed ☐ rejected ☐ edited</p>
+  </div>
+</article>
+{% endmacro %}
+{% block subtitle %}Video defect screening · {{ meta.video }} · {{ clock(meta.length) }} long · {{ meta.created|replace("T", " ") }}{% endblock %}
+{% block content %}
+<div class="summary">
+  <div><b>{{ sure|length }}</b>possible defects</div>
+  <div><b>{{ check|length }}</b>please check</div>
+  <div><b>{{ meta.images }}</b>frames checked</div>
+</div>
+{% if meta.warning %}<p class="note stop"><b>{{ meta.warning }}</b></p>{% endif %}
+<p class="note">{{ meta.disclaimer }} Walls and rooms that were not filmed are <b>not covered</b> by this report.</p>
+
+<h2>Timeline</h2>
+<div class="panel">
+  <svg viewBox="0 0 1000 60" role="img" aria-label="Findings along the video">
+    {% for x, left, width in pins %}
+    <a href="#f{{ x.no }}"><rect x="{{ left|round(1) }}" y="6" width="{{ width|round(1) }}" height="14" rx="3" fill="{{ colours[x.primary] }}"/><title>{{ x.no }}. {{ x.primary_label }} {{ x.when }}</title></a>
+    {% endfor %}
+    {% for left, width, state in bars %}
+    <rect x="{{ left|round(1) }}" y="26" width="{{ width|round(1) }}" height="12" fill="{{ {'clear': '#a7d7c5', 'marked': '#f3c1c1'}.get(state, '#c9ced6') }}"/>
+    {% endfor %}
+    {% for room, left in room_marks %}<text x="{{ left|round(1) }}" y="54">{{ room }}</text>{% endfor %}
+  </svg>
+  <p class="small">Top row: findings (click to open). Bottom row: green = checked, nothing marked; red = something marked; grey = not confirmed or not checked.</p>
+</div>
+
+<h2>Possible defects</h2>
+{% if sure %}
+<div class="grid">{% for x in sure %}{{ card(x) }}{% endfor %}</div>
+{% elif check %}
+<p>No defect was seen in two or more frames.</p>
+{% else %}
+<p class="note">Nothing was marked in this video. This covers only the walls that were filmed clearly: see "What was checked".</p>
+{% endif %}
+{% if check %}
+<h2>Please check</h2>
+<p class="small">Seen in one frame only, or the type is not clear. More likely to be a false alarm.</p>
+<div class="grid">{% for x in check %}{{ card(x) }}{% endfor %}</div>
+{% endif %}
+
+{% if meta.rooms %}
+<h2>Rooms</h2>
+<table>
+  <tr><th>Room</th><th>Time in video</th><th>Frames</th><th>Findings</th><th>Please check</th><th>Frames not confirmed or not checked</th></tr>
+  {% for r in meta.rooms %}
+  <tr><td>{{ r.room }}</td><td>{{ clock(r.start) }} to {{ clock(r.end) }}</td><td>{{ r.frames }}</td><td>{{ r.findings }}</td><td>{{ r.check }}</td><td>{{ r.frames - r.states.get("clear", 0) - r.states.get("marked", 0) }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+<h2>What was checked</h2>
+<table>
+  <tr><th>Frames</th><th>Number</th><th>Share</th><th>Time in video</th></tr>
+  {% for text, number, share, times in coverage %}
+  <tr><td>{{ text }}</td><td>{{ number }}</td><td>{{ share|percent }}</td><td>{{ times }}</td></tr>
+  {% endfor %}
+</table>
+<p class="small">Frames checked per second of video: {{ "%g"|format(meta.frames_per_second) }}, always the sharpest of about 6.
+Model: {{ meta.model }}{% if meta.helper %}, second opinion: {{ meta.helper }}{% endif %} · threshold {{ meta.threshold }} · device {{ meta.device }} · took {{ "%.0f"|format(meta.took_seconds) }} s.
+Crack width is not measured. The room of each finding comes from the times typed in before the check.</p>
+{% endblock %}

@@ -1,75 +1,83 @@
 """Compare trained models on photos none of them was trained on, using the same verdicts as the app.
 
-    python scripts/compare_models.py                       # current model against v6
+    python scripts/compare_models.py                       # the current model against v5
     python scripts/compare_models.py --models a.pt b.pt
 Major and minor crack count as one "crack" class, so 7-class and 6-class models compare fairly.
 """
+
 import argparse
+from collections import namedtuple
 from pathlib import Path
 
 from PIL import Image
 
-from predictor import GROUP_OF, ROOT, Predictor
+from common import GROUP_OF, IMAGE_EXT, ROOT, load_settings
+from predictor import Predictor
 
-EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+SETS = {
+    "YOUR photos": "own_test",
+    "BD3": "v3/test",
+    "Crack holdout": "crack_holdout",
+    "SDNET": "sdnet_test",
+    "Web objects": "not_wall_test/open_images",
+    "Doors": "not_wall_test/doordetect",
+    "Clean tiles": "tile_test/clean",
+    "Made-up cracked tiles": "tile_test/madeup_cracks",
+}
+Row = namedtuple("Row", "true likely status crack")  # right class, most likely class, app verdict, crack reported?
 
 
-def run(pr, folder):
-    """-> list of (true class, most likely class, app status, crack reported?)"""
-    out = []
-    for f in sorted(p for p in folder.rglob("*") if p.suffix.lower() in EXT):
-        true = GROUP_OF.get(f.parent.name, f.parent.name)
-        r = pr.analyse(pr.prepare(Image.open(f)))
-        g = pr._groups(pr._probs([pr.prepare(Image.open(f))])[0])
-        out.append((true, max(g, key=g.get), r["status"], any(d["group"] == "crack" for d in r["defects"])))
-    return out
+def run(model, folder):
+    """Judge every photo in a test folder. The name of its sub-folder is the right answer."""
+    rows = []
+    for f in sorted(p for p in folder.rglob("*") if p.suffix.lower() in IMAGE_EXT):
+        img = model.prepare(Image.open(f))
+        result, scores = model.analyse(img), model.scores([img])[0]
+        crack = any(d["group"] == "crack" for d in result["defects"])
+        rows.append(
+            Row(GROUP_OF.get(f.parent.name, f.parent.name), max(scores, key=scores.get), result["status"], crack)
+        )
+    return rows
+
+
+def statistics(rows):
+    """[(what, how many, out of how many)] for one test set."""
+    if all(r.true == "not_a_wall" for r in rows):
+        wanted = {"false defects": "defect", "unsure": "unsure", "reported as not a wall": "not_wall"}
+        return [(label, sum(r.status == s for r in rows), len(rows)) for label, s in wanted.items()]
+    crack, plain = [r for r in rows if r.true == "crack"], [r for r in rows if r.true == "plain"]
+    other = [r for r in rows if r.true != "crack"]
+    missed = sum(r.status in ("no_defect", "not_wall") for r in crack)
+    stats = [
+        ("most likely class correct", sum(r.true == r.likely for r in rows), len(rows)),
+        ("cracks reported as crack", sum(r.crack for r in crack), len(crack)),
+        ("cracks missed (no defect/not a wall)", missed, len(crack)),
+        ("wrongly reported as crack", sum(r.crack for r in other), len(other)),
+        ("clean ones with a false defect", sum(r.status == "defect" for r in plain), len(plain)),
+        ("clean ones reported clean", sum(r.status == "no_defect" for r in plain), len(plain)),
+    ]
+    return [s for s in stats if s[2]]
 
 
 def main():
+    """Print the comparison and save it next to the last model."""
+    current = load_settings("image_stage").get("model", "runs/dino/best_model.pt")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", nargs="+", default=["runs/v5/best_model.pt", "runs/v6/best_model.pt"])
+    ap.add_argument("--models", nargs="+", default=["runs/v5/best_model.pt", current])
     a = ap.parse_args()
-    sets = [("YOUR photos", ROOT / "data/own_test"), ("BD3", ROOT / "data/v3/test"), ("Crack holdout", ROOT / "data/crack_holdout"), ("SDNET", ROOT / "data/sdnet_test"),
-            ("Web objects", ROOT / "data/not_wall_test/open_images"), ("Doors", ROOT / "data/not_wall_test/doordetect"),
-            ("Clean tiles", ROOT / "data/tile_test/clean"), ("Made-up cracked tiles", ROOT / "data/tile_test/madeup_cracks")]
-    sets = [(n, d) for n, d in sets if d.is_dir()]
-    table, order = {}, []
-    for m in a.models:
-        pr = Predictor(model_path=m)
-        print(f"Checking {m} on {pr.device} ...", flush=True)
-        for name, folder in sets:
-            rows = run(pr, folder)
-            if not rows:
-                continue
-            if rows and all(r[0] == "not_a_wall" for r in rows):
-                for label, st in (("false defects", "defect"), ("unsure", "unsure"), ("reported as not a wall", "not_wall")):
-                    key, k = f"{name}: {label}", sum(r[2] == st for r in rows)
-                    if key not in table:
-                        table[key] = []
-                        order.append(key)
-                    table[key].append(f"{k}/{len(rows)} ({100 * k / len(rows):.1f}%)")
-                continue
-            crack, plain = [r for r in rows if r[0] == "crack"], [r for r in rows if r[0] == "plain"]
-            other = [r for r in rows if r[0] != "crack"]
-            stats = [("most likely class correct", sum(r[0] == r[1] for r in rows), len(rows)),
-                     ("cracks reported as crack", sum(r[3] for r in crack), len(crack)),
-                     ("cracks missed (no defect/not a wall)", sum(r[2] in ("no_defect", "not_wall") for r in crack), len(crack))]
-            if other:
-                stats.append(("wrongly reported as crack", sum(r[3] for r in other), len(other)))
-            if plain:
-                stats.append(("clean ones with a false defect", sum(r[2] == "defect" for r in plain), len(plain)))
-                stats.append(("clean ones reported clean", sum(r[2] == "no_defect" for r in plain), len(plain)))
-            for label, k, n in stats:
-                key = f"{name}: {label}"
-                if key not in table:
-                    table[key] = []
-                    order.append(key)
-                table[key].append(f"{k}/{n} ({100 * k / max(n, 1):.1f}%)")
-    names = [Path(m).parent.name for m in a.models]
-    text = "\n".join([f"{'':58s}" + "".join(f"{n:>20s}" for n in names)] +
-                     [f"{k:58s}" + "".join(f"{v:>20s}" for v in table[k]) for k in order])
+    table = {}
+    for path in a.models:
+        model = Predictor(model_path=path)
+        print(f"Checking {path} on {model.device} ...", flush=True)
+        for name, folder in SETS.items():
+            rows = run(model, ROOT / "data" / folder)
+            for label, k, n in statistics(rows) if rows else []:
+                table.setdefault(f"{name}: {label}", []).append(f"{k}/{n} ({100 * k / n:.1f}%)")
+    lines = [f"{'':58s}" + "".join(f"{Path(m).parent.name:>20s}" for m in a.models)]
+    lines += [f"{label:58s}" + "".join(f"{v:>20s}" for v in values) for label, values in table.items()]
+    text = "\n".join(lines)
     print("\n" + text)
-    (ROOT / a.models[-1]).parent.joinpath("comparison.txt").write_text(text + "\n")
+    (ROOT / a.models[-1]).parent.joinpath("comparison.txt").write_text(text + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -1,16 +1,16 @@
 """Local upload page for the wall-defect model: photos (stage 1) and walkthrough videos (stage 2).
 
-Start it (from the site-video-analysis folder, with the venv active):
+Start it (from the site-video-analysis folder, with venv315 active):
     python scripts/app.py
 then open http://127.0.0.1:8000 in a browser.
 
-Everything runs on this computer: uploaded images go only to reports/<date-time>_<title>/ and
-are never sent anywhere else. An uploaded video is deleted after the check; only pictures of the findings are kept. Answers to "Is this right?" are kept in data/corrections/: corrections.json lists
-them all, and each corrected photo is copied to data/corrections/<right answer>/ for the next training. The server listens on 127.0.0.1, so other machines cannot reach it.
+Everything runs on this computer. Uploaded photos go only to reports/<date-time>_<title>/. An uploaded video is deleted
+after the check; only pictures of the findings are kept. Answers to "Is this right?" are kept in data/corrections/:
+corrections.json lists them all, and each corrected photo is copied to data/corrections/<right answer>/ for the next
+training. The server listens on 127.0.0.1, so other machines cannot reach it.
 """
+
 import argparse
-import datetime as dt
-import io
 import json
 import os
 import shutil
@@ -19,240 +19,282 @@ import threading
 import uuid
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, request, send_file, send_from_directory
-from PIL import Image
+from flask import Flask, abort, current_app, jsonify, request, send_file, send_from_directory
 
+import report
 import video
-from predictor import IMAGE_EXT, ROOT, Predictor, new_report_dir, save_item, write_report
+from common import IMAGE_EXT, ROOT, VIDEO_EXT, VideoError, relative
+from predictor import Predictor
 
 WEB = Path(__file__).resolve().parent / "web"
-REPORTS = ROOT / "reports"
 CORRECTIONS = ROOT / "data" / "corrections"
-ANSWERS = {"plain", "crack", "peeling", "stain", "spalling", "algae", "not_a_wall"}     # corrected photos to train on
+ANSWERS = {"plain", "crack", "peeling", "stain", "spalling", "algae", "not_a_wall"}  # corrected photos to train on
 MAX_FILES = 50
-MAX_VIDEO = 4 * 1024 ** 3                                 # 4 GB
+MAX_PHOTOS = 300 * 1024**2  # 300 MB per batch
+MAX_VIDEO = 4 * 1024**3  # 4 GB
+WRONG_TYPE = "Unsupported file type. Use JPG, PNG, WEBP, BMP or TIFF (iPhone HEIC photos: export as JPG first)."
+
+
+class Stopped(Exception):
+    """The user pressed Stop."""
+
+
+class Photo:
+    """An uploaded photo. Its type is checked when it is opened, so a wrong file becomes one row in the report."""
+
+    def __init__(self, upload):
+        self.name, self.stream = Path(upload.filename).name, upload.stream
+
+    def open(self):
+        """The file, if its type can be read."""
+        if Path(self.name).suffix.lower() not in IMAGE_EXT:
+            raise ValueError(WRONG_TYPE)
+        return self.stream
+
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 300 * 1024 * 1024      # 300 MB per upload batch
-predictor = None
-lock = threading.Lock()                                    # one analysis at a time on the GPU
+app.config["MAX_CONTENT_LENGTH"] = MAX_PHOTOS
+gpu_lock = threading.Lock()  # one picture at a time on the GPU
 feedback_lock = threading.Lock()
-jobs = {}                                                  # video checks since the app was started
+jobs = {}  # video checks since the app was started
 
 
+# ---------------------------------------------------------------- pages
 @app.get("/")
 def index():
+    """The upload page."""
     return send_file(WEB / "index.html")
 
 
-@app.get("/api/status")
-def status():
-    return jsonify(device=str(predictor.device), model=str(predictor.model_path.relative_to(ROOT)),
-                   classes=predictor.classes, threshold=predictor.threshold)
-
-
-@app.post("/api/analyse")
-def analyse():
-    files = [f for f in request.files.getlist("images") if f and f.filename]
-    if not files:
-        return jsonify(error="No images were uploaded."), 400
-    if len(files) > MAX_FILES:
-        return jsonify(error=f"Please upload at most {MAX_FILES} images at a time."), 400
-    title = (request.form.get("title") or "").strip()[:80]
-    try:
-        threshold = float(request.form.get("threshold") or predictor.threshold)
-    except ValueError:
-        threshold = predictor.threshold
-    threshold = min(max(threshold, 0.3), 0.99)
-
-    with lock:
-        old = predictor.threshold
-        predictor.threshold = threshold
-        try:
-            out = new_report_dir(title)
-            items = []
-            for i, f in enumerate(files, 1):
-                name = Path(f.filename).name
-                try:
-                    if Path(name).suffix.lower() not in IMAGE_EXT:
-                        raise ValueError("Unsupported file type. Use JPG, PNG, WEBP, BMP or TIFF "
-                                         "(iPhone HEIC photos: export as JPG first).")
-                    img = predictor.prepare(Image.open(io.BytesIO(f.read())))
-                    items.append(save_item(out, i, name, img, predictor.analyse(img), predictor))
-                except Exception as ex:
-                    items.append({"file": name, "status": "error", "error": str(ex)})
-            meta = write_report(out, items, title or out.name, predictor)
-        finally:
-            predictor.threshold = old
-
-    rid = out.name
-    return jsonify(id=rid, meta=meta, items=with_urls(rid, items), report_url=f"/reports/{rid}/report.html",
-                   csv_url=f"/reports/{rid}/results.csv", folder=str(out))
-
-
-def with_urls(rid, items):
-    for it in items:                                       # turn file paths into URLs for the page
-        for k in ("image", "marked"):
-            if it.get(k):
-                it[k + "_url"] = f"/reports/{rid}/{it[k]}"
-    return items
-
-
-def run_video(job, path, name, title, rooms, threshold):
-    def progress(t, length, frames, found):
-        job.update(t=t, length=length, frames=frames, found=found)
-        if job["cancel"]:
-            raise video.Cancelled()
-    out = None
-    try:
-        out = new_report_dir(title or Path(name).stem)
-        meta, items = video.analyse_video(path, predictor, out, title or Path(name).stem, rooms, name,
-                                          frame_lock=lock, progress=progress, threshold=threshold)
-        rid = out.name
-        job["result"] = dict(id=rid, meta=meta, items=with_urls(rid, items), report_url=f"/reports/{rid}/report.html",
-                             csv_url=f"/reports/{rid}/results.csv", folder=str(out))
-        job["state"] = "done"
-    except video.Cancelled:
-        job["state"] = "cancelled"
-    except video.VideoError as ex:
-        job.update(state="error", error=str(ex))
-    except Exception as ex:
-        app.logger.exception("Video check failed")
-        job.update(state="error", error=f"{type(ex).__name__}: {ex}")
-    finally:
-        os.unlink(path)                                    # the uploaded copy; the original stays where it was
-        if out and job["state"] != "done":
-            shutil.rmtree(out, ignore_errors=True)         # nothing was finished, so leave no empty report
-
-
-@app.post("/api/video")
-def start_video():
-    request.max_content_length = MAX_VIDEO
-    f = request.files.get("video")
-    if not f or not f.filename:
-        return jsonify(error="No video was uploaded."), 400
-    name = Path(f.filename).name
-    if Path(name).suffix.lower() not in video.VIDEO_EXT:
-        return jsonify(error="Unsupported file type. Use MP4 or MOV."), 400
-    if any(j["state"] == "running" for j in jobs.values()):
-        return jsonify(error="Another video is being checked. Wait for it to finish, or stop it."), 409
-    try:
-        rooms = video.parse_rooms(request.form.get("rooms", ""))
-        threshold = min(max(float(request.form.get("threshold") or predictor.threshold), 0.3), 0.99)
-    except video.VideoError as ex:
-        return jsonify(error=str(ex)), 400
-    except ValueError:
-        threshold = predictor.threshold
-    fd, path = tempfile.mkstemp(suffix=Path(name).suffix.lower(), prefix="walkthrough_")
-    os.close(fd)
-    f.save(path)
-    jid = uuid.uuid4().hex[:12]
-    job = jobs[jid] = {"state": "running", "cancel": False, "t": 0, "length": 0, "frames": 0, "found": 0}
-    title = (request.form.get("title") or "").strip()[:80]
-    threading.Thread(target=run_video, args=(job, path, name, title, rooms, threshold), daemon=True).start()
-    return jsonify(job=jid)
-
-
-@app.get("/api/video/<jid>")
-def video_state(jid):
-    if jid not in jobs:
-        return jsonify(error="This check is not known. Was the app restarted?"), 404
-    return jsonify({k: v for k, v in jobs[jid].items() if k != "cancel"})
-
-
-@app.post("/api/video/<jid>/stop")
-def stop_video(jid):
-    if jid in jobs:
-        jobs[jid]["cancel"] = True
-    return jsonify(ok=True)
-
-
-@app.get("/video.js")
-def video_js():
-    return send_file(WEB / "video.js", mimetype="text/javascript", max_age=0)
-
-
-@app.get("/api/reports")
-def list_reports():
-    rows = []
-    for d in sorted(REPORTS.glob("*/results.json"), reverse=True)[:30]:
-        try:
-            meta = json.loads(d.read_text())["meta"]
-        except Exception:
-            continue
-        rows.append({"id": d.parent.name, "title": meta.get("title"), "created": meta.get("created"),
-                     "images": meta.get("images"), "kind": meta.get("kind", "photos"),
-                     "length": meta.get("length"), "counts": meta.get("counts"),
-                     "report_url": f"/reports/{d.parent.name}/report.html"})
-    return jsonify(rows)
+@app.get("/<name>.js")
+def script(name):
+    """The two scripts of the upload page. Reports use feedback.js too."""
+    if name not in ("feedback", "video"):
+        abort(404)
+    return send_file(WEB / f"{name}.js", mimetype="text/javascript", max_age=0)
 
 
 @app.get("/reports/<rid>/<path:name>")
 def report_file(rid, name):
-    folder = (REPORTS / rid).resolve()
-    if folder.parent != REPORTS.resolve() or not folder.is_dir():
-        abort(404)
-    if name == "report.html" and (folder / name).is_file():     # add "Is this right?" to new and old reports
+    """A file of one report. report.html also gets the "Is this right?" buttons."""
+    folder = report_folder(rid)
+    if name == "report.html" and (folder / name).is_file():
         page = (folder / name).read_text(encoding="utf-8")
         return page.replace("</body>", '<script src="/feedback.js"></script></body>')
     return send_from_directory(folder, name)
 
 
-@app.get("/feedback.js")
-def feedback_js():
-    return send_file(WEB / "feedback.js", mimetype="text/javascript", max_age=0)
+# ---------------------------------------------------------------- helpers
+def predictor():
+    """The models, loaded once when the app starts."""
+    return current_app.config["PREDICTOR"]
 
 
+def report_folder(rid):
+    """The folder of a report. 404 for anything outside the reports folder."""
+    folder = (report.REPORTS / rid).resolve()
+    if folder.parent != report.REPORTS.resolve() or not folder.is_dir():
+        abort(404)
+    return folder
+
+
+def asked_threshold():
+    """The threshold set on the page, kept between 0.3 and 0.99."""
+    default = predictor().threshold
+    value = request.form.get("threshold", type=float)
+    return min(max(value or default, 0.3), 0.99)
+
+
+def asked_title():
+    """The report title typed on the page."""
+    return (request.form.get("title") or "").strip()[:80]
+
+
+def answer_for(folder, meta, items):
+    """What the page needs to show a finished report."""
+    base = f"/reports/{folder.name}"
+    for it in items:
+        it |= {f"{k}_url": f"{base}/{it[k]}" for k in ("image", "marked") if it.get(k)}
+    links = {"report_url": f"{base}/report.html", "csv_url": f"{base}/results.csv", "folder": str(folder)}
+    return {"id": folder.name, "meta": meta, "items": items, **links}
+
+
+# ---------------------------------------------------------------- photos
+@app.get("/api/status")
+def status():
+    """Which model is loaded."""
+    p = predictor()
+    model = relative(p.model_path)
+    return jsonify(device=str(p.device), model=model, classes=p.classes, threshold=p.threshold)
+
+
+@app.post("/api/analyse")
+def analyse():
+    """Judge the uploaded photos and write a report."""
+    files = [f for f in request.files.getlist("images") if f and f.filename]
+    if not files:
+        return jsonify(error="No images were uploaded."), 400
+    if len(files) > MAX_FILES:
+        return jsonify(error=f"Please upload at most {MAX_FILES} images at a time."), 400
+    folder = report.new_report_dir(asked_title())
+    photos = [(p.name, p.open) for p in map(Photo, files)]
+    with gpu_lock:
+        meta, items = report.photo_report(photos, predictor().with_threshold(asked_threshold()), folder, asked_title())
+    return jsonify(answer_for(folder, meta, items))
+
+
+@app.get("/api/reports")
+def list_reports():
+    """The 30 newest reports."""
+    rows = []
+    for file in sorted(report.REPORTS.glob("*/results.json"), reverse=True)[:30]:
+        try:
+            meta = json.loads(file.read_text(encoding="utf-8"))["meta"]
+        except (OSError, ValueError, KeyError):
+            app.logger.warning("Skipped a report that cannot be read: %s", file)
+            continue
+        row = {k: meta.get(k) for k in ("title", "created", "images", "length", "counts")}
+        rid = file.parent.name
+        rows.append({"id": rid, "kind": meta.get("kind", "photos"), "report_url": f"/reports/{rid}/report.html", **row})
+    return jsonify(rows)
+
+
+# ---------------------------------------------------------------- videos
+def run_video(job, path, name, title, rooms, model):
+    """Check one uploaded video in the background. The page asks for the progress."""
+
+    def progress(t, length, frames, found):
+        job.update(t=t, length=length, frames=frames, found=found)
+        if job["stop"]:
+            raise Stopped
+
+    title = title or Path(name).stem
+    folder = report.new_report_dir(title)
+    try:
+        meta, items = video.analyse_video(path, model, folder, title, rooms, name, lock=gpu_lock, progress=progress)
+        job.update(result=answer_for(folder, meta, items), state="done")
+    except Stopped:
+        job["state"] = "cancelled"
+    except VideoError as ex:
+        job.update(state="error", error=str(ex))
+    except Exception as ex:  # this runs outside the request, so the page must be told whatever went wrong
+        app.logger.exception("Video check failed")
+        job.update(state="error", error=f"{type(ex).__name__}: {ex}")
+    finally:
+        os.unlink(path)  # the uploaded copy; the original stays where it was
+        if job["state"] != "done":
+            shutil.rmtree(folder, ignore_errors=True)  # nothing was finished, so leave no empty report
+
+
+@app.post("/api/video")
+def start_video():
+    """Take in a video and start checking it."""
+    request.max_content_length = MAX_VIDEO
+    upload = request.files.get("video")
+    if not upload or not upload.filename:
+        return jsonify(error="No video was uploaded."), 400
+    name = Path(upload.filename).name
+    ending = Path(name).suffix.lower()
+    if ending not in VIDEO_EXT:
+        return jsonify(error="Unsupported file type. Use MP4 or MOV."), 400
+    if any(j["state"] == "running" for j in jobs.values()):
+        return jsonify(error="Another video is being checked. Wait for it to finish, or stop it."), 409
+    try:
+        rooms = video.parse_rooms(request.form.get("rooms", ""))
+    except VideoError as ex:
+        return jsonify(error=str(ex)), 400
+    handle, path = tempfile.mkstemp(suffix=ending, prefix="walkthrough_")
+    os.close(handle)
+    upload.save(path)
+    jid = uuid.uuid4().hex[:12]
+    job = jobs[jid] = {"state": "running", "stop": False, "t": 0, "length": 0, "frames": 0, "found": 0}
+    model = predictor().with_threshold(asked_threshold())
+    threading.Thread(target=run_video, args=(job, path, name, asked_title(), rooms, model), daemon=True).start()
+    return jsonify(job=jid)
+
+
+@app.get("/api/video/<jid>")
+def video_state(jid):
+    """How far a video check is. When it is done, this holds the result."""
+    if jid not in jobs:
+        return jsonify(error="This check is not known. Was the app restarted?"), 404
+    return jsonify({k: v for k, v in jobs[jid].items() if k != "stop"})
+
+
+@app.post("/api/video/<jid>/stop")
+def stop_video(jid):
+    """Stop a video check after the current frame."""
+    if jid in jobs:
+        jobs[jid]["stop"] = True
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------- "Is this right?"
 def load_corrections():
-    f = CORRECTIONS / "corrections.json"
-    return json.loads(f.read_text()) if f.is_file() else {}
+    """All answers so far, by picture name."""
+    file = CORRECTIONS / "corrections.json"
+    return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+
+
+def save_corrections(log):
+    """Write to a new file first, so a crash cannot leave a half-written list."""
+    CORRECTIONS.mkdir(parents=True, exist_ok=True)
+    new = CORRECTIONS / "corrections.json.tmp"
+    new.write_text(json.dumps(log, indent=2), encoding="utf-8")
+    new.replace(CORRECTIONS / "corrections.json")
 
 
 @app.get("/api/feedback")
 def get_feedback():
+    """The answers given for one report."""
     rid = request.args.get("report", "")
     return jsonify({v["image"]: {"answer": v["answer"]} for v in load_corrections().values() if v["report"] == rid})
 
 
 @app.post("/api/feedback")
 def save_feedback():
-    d = request.get_json(silent=True) or {}
-    rid, image, answer = str(d.get("report", "")), str(d.get("image", "")), str(d.get("answer", ""))
-    try:
-        items = json.loads((REPORTS / Path(rid).name / "results.json").read_text())["items"]
-        item = next(i for i in items if i.get("image") == image)
-    except (OSError, ValueError, StopIteration):
-        return jsonify(error="That photo is not in a saved report."), 404
+    """Keep an answer to "Is this right?". A changed answer replaces the earlier one."""
+    sent = request.get_json(silent=True) or {}
+    rid, image, answer = (str(sent.get(k, "")) for k in ("report", "image", "answer"))
     if answer not in ANSWERS | {"right", "skip"}:
         return jsonify(error="Unknown answer."), 400
     rid = Path(rid).name
+    try:
+        items = json.loads((report.REPORTS / rid / "results.json").read_text(encoding="utf-8"))["items"]
+        item = next(i for i in items if i.get("image") == image)
+    except (OSError, ValueError, StopIteration):
+        return jsonify(error="That photo is not in a saved report."), 404
     name = f"{rid}__{Path(image).name}"
     with feedback_lock:
         log = load_corrections()
-        for folder in ANSWERS:                             # a changed answer replaces the earlier one
+        for folder in ANSWERS:
             (CORRECTIONS / folder / name).unlink(missing_ok=True)
         if answer in ANSWERS:
             (CORRECTIONS / answer).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPORTS / rid / image, CORRECTIONS / answer / name)
-        CORRECTIONS.mkdir(parents=True, exist_ok=True)
-        log[name] = {"report": rid, "image": image, "file": item.get("file"), "answer": answer,
-                     "app_said": item.get("status"), "app_type": item.get("primary"),
-                     "model": str(predictor.model_path.parent.name), "when": dt.datetime.now().isoformat(timespec="seconds")}
-        tmp = CORRECTIONS / "corrections.json.tmp"
-        tmp.write_text(json.dumps(log, indent=2))
-        tmp.replace(CORRECTIONS / "corrections.json")
+            shutil.copyfile(report.REPORTS / rid / image, CORRECTIONS / answer / name)
+        log[name] = {
+            "report": rid,
+            "image": image,
+            "file": item.get("file"),
+            "answer": answer,
+            "app_said": item.get("status"),
+            "app_type": item.get("primary"),
+            "model": predictor().model_path.parent.name,
+            "when": report.now(),
+        }
+        save_corrections(log)
     return jsonify(ok=True, total=len(log))
 
 
 def main():
-    global predictor
+    """Load the models and start the page."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--model", help="default: runs/bd3_resnet18/best_model.pt")
+    ap.add_argument("--model", help="default: the model in config.json")
     a = ap.parse_args()
-    REPORTS.mkdir(exist_ok=True)
-    predictor = Predictor(model_path=a.model, helper=True)
-    print(f"Model loaded on {predictor.device}: {predictor.model_path}")
+    report.REPORTS.mkdir(exist_ok=True)
+    model = app.config["PREDICTOR"] = Predictor(model_path=a.model, helper=True)
+    print(f"Model loaded on {model.device}: {model.model_path}")
     print(f"Open http://127.0.0.1:{a.port} in your browser. Press Ctrl+C to stop.")
     app.run(host="127.0.0.1", port=a.port, debug=False, threaded=True)
 

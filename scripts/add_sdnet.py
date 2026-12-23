@@ -9,6 +9,7 @@ major_crack + minor_crack become "crack" (SDNET does not separate them). SDNET u
 SDNET cuts each wall photo into about 250 pieces, so the split is done by source photo, in blocks of 4
 neighbouring photos, to keep pieces of one stretch of wall out of both training and testing.
 """
+
 import argparse
 import csv
 import random
@@ -18,10 +19,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
-LIMITS = {"train": 1500, "val": 200, "test": 400}          # pieces per class (cracked / uncracked)
+LIMITS = {"train": 1500, "val": 200, "test": 400}  # pieces per class (cracked / uncracked)
 
 
 def main():
+    """Build data/v3 and data/sdnet_test."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--sdnet", required=True, help="path to SDNET2018.zip")
     a = ap.parse_args()
@@ -29,7 +31,7 @@ def main():
     if not (src / "train").is_dir() or not (DATA / "crack_holdout").is_dir():
         raise SystemExit("Run scripts/add_crack_set.py first.")
     z = zipfile.ZipFile(Path(a.sdnet).expanduser())
-    for d in (out, sd_test):                               # generated folders only
+    for d in (out, sd_test):  # generated folders only
         if d.exists():
             shutil.rmtree(d)
 
@@ -43,17 +45,17 @@ def main():
                 target = dst / f"{cls.name}_{f.name}"
                 shutil.copyfile(f, target)
 
-    pieces = defaultdict(list)                             # (source photo, class) -> zip names
+    pieces = defaultdict(list)  # (source photo, class) -> zip names
     for n in z.namelist():
         parts = n.split("/")
         if len(parts) == 3 and parts[0] == "W" and n.lower().endswith(".jpg"):
             pieces[parts[2].split("-")[0], "crack" if parts[1] == "CW" else "plain"].append(n)
     photos = sorted({p for p, _ in pieces})
-    blocks = [photos[i:i + 4] for i in range(0, len(photos), 4)]
+    blocks = [photos[i : i + 4] for i in range(0, len(photos), 4)]
     rng = random.Random(7)
     rng.shuffle(blocks)
     n = max(1, round(len(blocks) * 0.17))
-    groups = {"test": sum(blocks[:n], []), "val": sum(blocks[n:2 * n], []), "train": sum(blocks[2 * n:], [])}
+    groups = {"test": sum(blocks[:n], []), "val": sum(blocks[n : 2 * n], []), "train": sum(blocks[2 * n :], [])}
 
     rows = []
     for split, ids in groups.items():
@@ -62,12 +64,17 @@ def main():
             rng.shuffle(names)
             dst = (sd_test if split == "test" else out / split) / cls
             dst.mkdir(parents=True, exist_ok=True)
-            for name in names[:LIMITS[split]]:
+            for name in names[: LIMITS[split]]:
                 (dst / f"sdnet_{name.rsplit('/', 1)[1]}").write_bytes(z.read(name))
                 rows.append([name, cls, split])
     with open(out / "sdnet_manifest.csv", "w", newline="") as fh:
         csv.writer(fh).writerows([["file", "class", "used_for"]] + rows)
-    for name, d in [("train", out / "train"), ("val", out / "val"), ("BD3 test", out / "test"), ("SDNET test", sd_test)]:
+    for name, d in [
+        ("train", out / "train"),
+        ("val", out / "val"),
+        ("BD3 test", out / "test"),
+        ("SDNET test", sd_test),
+    ]:
         c = Counter(p.parent.name for p in d.rglob("*") if p.is_file())
         print(f"{name:11s}{sum(c.values()):6d}  {dict(sorted(c.items()))}")
     print("SDNET source photos:", {k: len(v) for k, v in groups.items()})
