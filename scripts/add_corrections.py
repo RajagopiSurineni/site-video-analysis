@@ -5,6 +5,7 @@ Uses:
   data/corrections/           answers to "Is this right?" on the app's pages
   data/clean_tiles/           your photos of clean tiles, marble, walls (all of the photo is fine)  -> no defect
   data/not_a_wall/            your photos of doors, windows, fans ...                               -> not a wall
+  SDNET2018.zip in Downloads  1,000 more pieces of clean concrete, so that rough concrete is not taken for damage
 Writes:
   data/v7/train, val, test    v6 data plus your photos
   data/own_test/<answer>/     every 5th photo of an answer that has 5 or more, kept out of training for a fair test
@@ -12,10 +13,12 @@ A clean photo is cut into many close-ups, the way the app looks at large photos.
 sees as "not a wall" (a switch or lift button on the wall) are not used as examples of a clean wall.
 """
 
+import csv
 import hashlib
 import json
 import random
 import shutil
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -121,6 +124,30 @@ def add_photos(answer, files, rng, model):
     print(f"  {answer:11s}{len(files):4d} photos: {use}")
 
 
+def add_clean_concrete(rng, count=1000):
+    """More clean wall pieces from SDNET photos that are already on the training side. Never from test photos."""
+    found = next((Path.home() / "Downloads").rglob("SDNET2018.zip"), None)
+    if not found:
+        print("Note: SDNET2018.zip is not in Downloads, so no extra clean concrete is added.")
+        return
+    with open(DATA / "v3" / "sdnet_manifest.csv", newline="", encoding="utf-8") as fh:
+        used = list(csv.DictReader(fh))
+    train_photos = {photo_of(r["file"]) for r in used if r["used_for"] == "train"}
+    known = {r["file"] for r in used}
+    with zipfile.ZipFile(found) as z:
+        free = [n for n in z.namelist() if n.startswith("W/UW/") and n.lower().endswith(".jpg") and n not in known]
+        free = sorted(n for n in free if photo_of(n) in train_photos)
+        pieces = rng.sample(free, min(count, len(free)))
+        for name in pieces:
+            (OUT / "train" / "plain" / f"sdnetmore_{Path(name).name}").write_bytes(z.read(name))
+    print(f"  clean concrete: {len(pieces)} more pieces")
+
+
+def photo_of(name):
+    """SDNET cut each wall photo into pieces: W/UW/7069-12.jpg is piece 12 of photo 7069."""
+    return Path(name).name.split("-")[0]
+
+
 def main():
     """Build data/v7 and data/own_test."""
     if not (BASE / "train").is_dir():
@@ -147,6 +174,7 @@ def main():
     rng, model = random.Random(7), Predictor()
     for answer, files in groups.items():
         add_photos(answer, files, rng, model)
+    add_clean_concrete(rng)
     for split in ("train", "val"):
         c = Counter(p.parent.name for p in (OUT / split).rglob("*") if p.is_file())
         print(f"{split:6s}{sum(c.values()):6d}  {dict(sorted(c.items()))}")

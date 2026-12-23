@@ -1,6 +1,9 @@
 """Turning answers to "Is this right?" into training data."""
 
+import csv
 import json
+import random
+import zipfile
 
 import pytest
 from conftest import wall
@@ -16,6 +19,7 @@ def project(tmp_path, monkeypatch, model):
         monkeypatch.setattr(add_corrections, name, data / folder)
     monkeypatch.setattr(add_corrections, "ROOT", tmp_path)
     monkeypatch.setattr(add_corrections, "Predictor", lambda: model)
+    monkeypatch.setattr(add_corrections.Path, "home", lambda: tmp_path)
     for split in ("train", "val", "test"):
         (data / "v6" / split / "plain").mkdir(parents=True)
     (tmp_path / "reports/r1/images").mkdir(parents=True)
@@ -71,3 +75,20 @@ def test_every_fifth_photo_is_kept_for_testing(project):
     assert len(list((project / "data/own_test/plain").iterdir())) == 1
     used = {p.name.split("_")[1] for p in (project / "data/v7/train/plain").iterdir()}
     assert len(used) == 5
+
+
+def test_extra_concrete_never_comes_from_test_photos(project):
+    (project / "Downloads/sdnet").mkdir(parents=True)
+    with zipfile.ZipFile(project / "Downloads/sdnet/SDNET2018.zip", "w") as z:
+        for photo in ("7001", "7002", "7003"):  # 7001 trains, 7002 tests, 7003 was never used
+            for piece in range(5):
+                z.writestr(f"W/UW/{photo}-{piece}.jpg", b"x")
+        z.writestr("W/CW/7001-9.jpg", b"cracked")
+    (project / "data/v3").mkdir()
+    with open(project / "data/v3/sdnet_manifest.csv", "w", newline="") as fh:
+        rows = [["W/UW/7001-0.jpg", "plain", "train"], ["W/UW/7002-0.jpg", "plain", "test"]]
+        csv.writer(fh).writerows([["file", "class", "used_for"], *rows])
+    plain = project / "data/v7/train/plain"
+    plain.mkdir(parents=True)
+    add_corrections.add_clean_concrete(random.Random(1))
+    assert sorted(p.name for p in plain.iterdir()) == [f"sdnetmore_7001-{i}.jpg" for i in (1, 2, 3, 4)]
