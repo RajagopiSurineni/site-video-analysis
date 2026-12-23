@@ -17,6 +17,7 @@ from predictor import Predictor
 SETS = {
     "YOUR photos": "own_test",
     "BD3": "v3/test",
+    "ConViD, new places": "convid_test",
     "Crack holdout": "crack_holdout",
     "SDNET": "sdnet_test",
     "Web objects": "not_wall_test/open_images",
@@ -46,10 +47,14 @@ def statistics(rows):
         wanted = {"false defects": "defect", "unsure": "unsure", "reported as not a wall": "not_wall"}
         return [(label, sum(r.status == s for r in rows), len(rows)) for label, s in wanted.items()]
     crack, plain = [r for r in rows if r.true == "crack"], [r for r in rows if r.true == "plain"]
-    other = [r for r in rows if r.true != "crack"]
+    other, damaged = [r for r in rows if r.true != "crack"], [r for r in rows if r.true != "plain"]
+    stones = [r for r in rows if r.true == "honeycombing"]
     missed = sum(r.status in ("no_defect", "not_wall") for r in crack)
     stats = [
         ("most likely class correct", sum(r.true == r.likely for r in rows), len(rows)),
+        ("damage reported, any type", sum(r.status == "defect" for r in damaged), len(damaged)),
+        ("honeycombing named correctly", sum(r.likely == "honeycombing" for r in stones), len(stones)),
+        ("honeycombing reported as damage", sum(r.status == "defect" for r in stones), len(stones)),
         ("cracks reported as crack", sum(r.crack for r in crack), len(crack)),
         ("cracks missed (no defect/not a wall)", missed, len(crack)),
         ("wrongly reported as crack", sum(r.crack for r in other), len(other)),

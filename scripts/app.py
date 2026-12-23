@@ -23,12 +23,11 @@ from flask import Flask, abort, current_app, jsonify, request, send_file, send_f
 
 import report
 import video
-from common import IMAGE_EXT, ROOT, VIDEO_EXT, VideoError, relative
+from common import ANSWERS, IMAGE_EXT, ROOT, VIDEO_EXT, VideoError, relative
 from predictor import Predictor
 
 WEB = Path(__file__).resolve().parent / "web"
 CORRECTIONS = ROOT / "data" / "corrections"
-ANSWERS = {"plain", "crack", "peeling", "stain", "spalling", "algae", "not_a_wall"}  # corrected photos to train on
 MAX_FILES = 50
 MAX_PHOTOS = 300 * 1024**2  # 300 MB per batch
 MAX_VIDEO = 4 * 1024**3  # 4 GB
@@ -256,7 +255,7 @@ def save_feedback():
     """Keep an answer to "Is this right?". A changed answer replaces the earlier one."""
     sent = request.get_json(silent=True) or {}
     rid, image, answer = (str(sent.get(k, "")) for k in ("report", "image", "answer"))
-    if answer not in ANSWERS | {"right", "skip"}:
+    if answer not in [*ANSWERS, "right", "skip"]:
         return jsonify(error="Unknown answer."), 400
     rid = Path(rid).name
     try:

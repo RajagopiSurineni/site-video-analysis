@@ -1,4 +1,4 @@
-"""Build the next training data from YOUR corrections: data/v5 + every photo you corrected or confirmed in the app.
+"""Build the next training data from YOUR corrections: data/v6 + every photo you corrected or confirmed in the app.
 
     python scripts/add_corrections.py
 Uses:
@@ -6,7 +6,7 @@ Uses:
   data/clean_tiles/           your photos of clean tiles, marble, walls (all of the photo is fine)  -> no defect
   data/not_a_wall/            your photos of doors, windows, fans ...                               -> not a wall
 Writes:
-  data/v6/train, val, test    v5 data plus your photos
+  data/v7/train, val, test    v6 data plus your photos
   data/own_test/<answer>/     every 5th photo of an answer that has 5 or more, kept out of training for a fair test
 A clean photo is cut into many close-ups, the way the app looks at large photos. Areas the current model already
 sees as "not a wall" (a switch or lift button on the wall) are not used as examples of a clean wall.
@@ -21,13 +21,12 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from common import ROOT
+from common import ANSWERS, ROOT
 from predictor import Predictor
 
 DATA = ROOT / "data"
-BASE, OUT, TEST, COR = DATA / "v5", DATA / "v6", DATA / "own_test", DATA / "corrections"
+BASE, OUT, TEST, COR = DATA / "v6", DATA / "v7", DATA / "own_test", DATA / "corrections"
 EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
-ANSWERS = ["plain", "crack", "peeling", "stain", "spalling", "algae", "not_a_wall"]
 
 
 def content_id(path):
@@ -123,9 +122,9 @@ def add_photos(answer, files, rng, model):
 
 
 def main():
-    """Build data/v6 and data/own_test."""
+    """Build data/v7 and data/own_test."""
     if not (BASE / "train").is_dir():
-        raise SystemExit("Needs data/v5. Run add_tiles.py first.")
+        raise SystemExit("Needs data/v6. Run add_convid.py first.")
     photos, entries, bad = collect()
     if entries:
         judged = [e for e in entries if e["answer"] != "skip"]
@@ -142,7 +141,7 @@ def main():
     for d in (OUT, TEST):  # generated folders only
         if d.exists():
             shutil.rmtree(d)
-    print("Copying the v5 data ...", flush=True)
+    print("Copying the v6 data ...", flush=True)
     for split in ("train", "val", "test"):
         shutil.copytree(BASE / split, OUT / split, ignore=shutil.ignore_patterns(".*", "own_*"))
     rng, model = random.Random(7), Predictor()

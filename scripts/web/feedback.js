@@ -1,7 +1,8 @@
 /* "Is this right?" under every photo, on the upload page and in every report (old reports too).
    Answers are sent to the local app only; corrected photos are kept for the next training. */
 (function () {
-  const CHOICES = [["plain", "No defect (clean wall, tile or marble)"], ["crack", "Crack"], ["peeling", "Peeling"],
+  const CHOICES = [["plain", "No defect (clean wall, tile or marble)"], ["crack", "Crack"],
+    ["honeycombing", "Honeycombing (exposed stones)"], ["peeling", "Peeling"],
     ["stain", "Stain / mark"], ["spalling", "Spalling"], ["algae", "Algae"],
     ["not_a_wall", "Not a wall (door, window, fan ...)"], ["skip", "Can't tell / bad photo"]];
   const NAME = Object.fromEntries(CHOICES);

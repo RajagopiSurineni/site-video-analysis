@@ -8,6 +8,7 @@ import pytest
 from conftest import pan, wall, write_video
 
 import app as app_module
+from common import ANSWERS, COLOURS, DEFECT_GROUPS, LABELS
 
 
 def photo(*patches):
@@ -72,6 +73,15 @@ def test_files_outside_the_reports_folder_are_refused(client, folders):
     (folders / "secret.txt").write_text("secret")
     for url in ("/reports/../secret.txt", "/reports/%2e%2e/secret.txt", "/reports/x/../../secret.txt"):
         assert client.get(url).status_code == 404, url
+
+
+def test_page_knows_every_defect_type(client):
+    page, choices = client.get("/").text, client.get("/feedback.js").text
+    for g in DEFECT_GROUPS:
+        assert g in LABELS and g in COLOURS
+        assert f'{g}:"#{"{:02x}{:02x}{:02x}".format(*COLOURS[g])}"' in page
+    for answer in ANSWERS:
+        assert f'["{answer}", "' in choices
 
 
 # ---------------------------------------------------------------- "Is this right?"

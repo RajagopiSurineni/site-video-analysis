@@ -10,10 +10,11 @@ import report
 from common import DEFECT_GROUPS, ROOT
 from predictor import Predictor
 
-CLASSES = ["algae", "crack", "not_a_wall", "peeling", "plain", "spalling", "stain"]
+CLASSES = ["algae", "crack", "honeycombing", "not_a_wall", "peeling", "plain", "spalling", "stain"]
 WALL = (200, 200, 200)
 PAINT = {  # a patch of this colour is this kind of damage to the pretend model
     "crack": (255, 0, 0),
+    "honeycombing": (0, 128, 128),
     "peeling": (255, 128, 0),
     "stain": (128, 0, 255),
     "spalling": (0, 0, 255),

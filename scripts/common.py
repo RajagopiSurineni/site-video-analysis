@@ -8,11 +8,13 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".3gp"}
 
 GROUP_OF = {"major_crack": "crack", "minor_crack": "crack"}  # model class -> defect type; other classes keep their name
-DEFECT_GROUPS = ["crack", "peeling", "stain", "spalling", "algae"]
+DEFECT_GROUPS = ["crack", "honeycombing", "peeling", "stain", "spalling", "algae"]
+ANSWERS = [*DEFECT_GROUPS, "plain", "not_a_wall"]  # what a photo can be corrected to, and trained as
 NOT_NAMED = {"unclear", "check"}  # marked areas without a defect type
 LOW_PRIORITY = {"spalling", "algae"}  # mostly aged or outdoor surfaces in the training photos
 LABELS = {
     "crack": "Crack",
+    "honeycombing": "Honeycombing",
     "peeling": "Peeling",
     "stain": "Stain / mark",
     "spalling": "Spalling",
@@ -24,6 +26,7 @@ LABELS = {
 }
 COLOURS = {
     "crack": (220, 38, 38),
+    "honeycombing": (13, 148, 136),
     "peeling": (234, 88, 12),
     "stain": (147, 51, 234),
     "spalling": (37, 99, 235),

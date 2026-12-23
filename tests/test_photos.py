@@ -36,7 +36,7 @@ def test_clean_wall(model):
     assert (r["status"], r["primary"], r["boxes"], r["defects"]) == ("no_defect", "plain", [], [])
 
 
-@pytest.mark.parametrize("what", ["crack", "peeling", "stain", "spalling", "algae"])
+@pytest.mark.parametrize("what", common.DEFECT_GROUPS)
 def test_each_defect_is_named_and_marked_in_the_right_place(model, what):
     r = model.analyse(wall((1000, 700), [(what, (820, 520, 950, 650))]))
     assert (r["status"], r["primary"]) == ("defect", what)

@@ -10,14 +10,14 @@ import add_corrections
 
 @pytest.fixture
 def project(tmp_path, monkeypatch, model):
-    """An empty project with a small data/v5."""
+    """An empty project with a small data/v6."""
     data = tmp_path / "data"
-    for name, folder in (("DATA", ""), ("BASE", "v5"), ("OUT", "v6"), ("TEST", "own_test"), ("COR", "corrections")):
+    for name, folder in (("DATA", ""), ("BASE", "v6"), ("OUT", "v7"), ("TEST", "own_test"), ("COR", "corrections")):
         monkeypatch.setattr(add_corrections, name, data / folder)
     monkeypatch.setattr(add_corrections, "ROOT", tmp_path)
     monkeypatch.setattr(add_corrections, "Predictor", lambda: model)
     for split in ("train", "val", "test"):
-        (data / "v5" / split / "plain").mkdir(parents=True)
+        (data / "v6" / split / "plain").mkdir(parents=True)
     (tmp_path / "reports/r1/images").mkdir(parents=True)
     (data / "corrections").mkdir()
     return tmp_path
@@ -69,5 +69,5 @@ def test_every_fifth_photo_is_kept_for_testing(project):
         wall((700 + i, 500)).save(clean / f"{i}.jpg")
     add_corrections.main()
     assert len(list((project / "data/own_test/plain").iterdir())) == 1
-    used = {p.name.split("_")[1] for p in (project / "data/v6/train/plain").iterdir()}
+    used = {p.name.split("_")[1] for p in (project / "data/v7/train/plain").iterdir()}
     assert len(used) == 5

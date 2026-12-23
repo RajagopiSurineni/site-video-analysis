@@ -1,6 +1,6 @@
 # Site video analysis (proof of concept)
 
-Checks photos and walkthrough videos of buildings for visible wall defects (cracks, peeling, stains, spalling, algae)
+Checks photos and walkthrough videos of buildings for visible wall defects (cracks, honeycombing, peeling, stains, spalling, algae)
 and writes a report for an inspector to review.
 
 **This is a screening aid, not an inspection.** It cannot see behind surfaces, does not measure crack width, and gives
@@ -53,8 +53,9 @@ Settings are in `config.json`: `image_stage` for photos and models, `video_stage
 ## Train
 
 ```
-caffeinate -i python scripts/train_bd3.py --data data/v5 --arch dinov2_small --unfreeze 3 --lr 1e-3 --epochs 8 --balance --out runs/dino
-python scripts/compare_models.py --models runs/v5/best_model.pt runs/dino/best_model.pt
+python scripts/add_convid.py         # builds data/v6 (needs data/v5 and the ConViD dataset in Downloads)
+caffeinate -i python scripts/train_bd3.py --data data/v6 --arch dinov2_small --unfreeze 3 --lr 1e-3 --epochs 8 --balance --out runs/dino_v6
+caffeinate -i python scripts/compare_models.py --models runs/dino/best_model.pt runs/dino_v6/best_model.pt
 ```
 
 ## Work on the code
@@ -66,6 +67,11 @@ python -m pytest                     # also checks the real models
 ruff check scripts tests             # code checker
 ruff format scripts tests            # code layout
 ```
+
+## Data credits
+
+- ConViD, Concrete Visual Defect Dataset, https://data.mendeley.com/datasets/fx3rthfjhy, CC BY 4.0
+- The other datasets are named in the scripts that use them
 
 ## Before any use outside the team
 
