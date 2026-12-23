@@ -30,6 +30,7 @@ class PretendModel(Predictor):
     def __init__(self, sees=(), helper=None):
         self.classes, self.arch, self.img_size = CLASSES, "dinov2_small", 252
         self.threshold, self.clear_threshold, self.helper_threshold = 0.7, 0.7, 0.8
+        self.second_opinion = True
         self.max_tile, self.min_tile, self.overlap, self.tile_above, self.max_side = 512, 224, 0.25, 640, 2048
         self.device, self.model_path, self.helper = "pretend", ROOT / "runs" / "pretend" / "best_model.pt", helper
         self.sees = {**{k: v for k, v in PAINT.items() if k != "helper_only"}, **dict(sees)}

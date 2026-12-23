@@ -10,7 +10,7 @@ How a photo is judged
   - An area where one defect type reaches the threshold is marked with that type. If all defect scores together reach
     it but no single type does, the area is marked "Defect, type unclear".
   - An area the main model does not mark, but the second model (config: helper_model) is sure about, is marked
-    "Please check".
+    "Please check". This can be switched off (config: second_opinion).
   - A defect found only on the whole photo has no area to mark, so its approximate position is shaded.
   - Verdict per photo: "defect", "no_defect" (looks plain and nothing scores 0.5 or more), "not_wall" (a door, window,
     fan ...), otherwise "unsure".
@@ -71,6 +71,7 @@ class Predictor:
         self._load_model()
         self.helper = None
         self.helper_threshold = float(cfg.get("helper_threshold", 0.8))
+        self.second_opinion = bool(cfg.get("second_opinion", True))  # False: the helper only shades small photos
         if helper and cfg.get("helper_model"):
             self._load_helper(full_path(cfg["helper_model"]))
 
@@ -96,6 +97,11 @@ class Predictor:
         other = copy.copy(self)
         other.threshold = threshold
         return other
+
+    @property
+    def second_opinion_name(self):
+        """The model that marks "Please check", or None."""
+        return self.helper.model_path.parent.name if self.helper and self.second_opinion else None
 
     # ------------------------------------------------------------ scores
     @torch.no_grad()
@@ -234,7 +240,7 @@ class Predictor:
 
     def _second_opinion(self, crops, scores):
         """How sure the helper is of damage in each picture; 0 where the main model says "not a wall"."""
-        if not self.helper:
+        if not self.helper or not self.second_opinion:
             return [0.0] * len(crops)
         return [
             damage(h) if s["not_a_wall"] < 0.5 else 0.0 for h, s in zip(self.helper.scores(crops), scores, strict=True)

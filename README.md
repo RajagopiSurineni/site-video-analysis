@@ -16,7 +16,7 @@ venv/bin/uv venv --python 3.15.3 venv315
 venv/bin/uv pip install -p venv315 -r requirements.txt
 ```
 
-The trained models must be in `runs/dino/best_model.pt` and `runs/v5/best_model.pt`. Ask the project owner for them, or
+The trained models must be in `runs/dino_v7/best_model.pt` and `runs/v5/best_model.pt`. Ask the project owner for them, or
 train them with the steps below.
 
 ## Use it
@@ -40,7 +40,7 @@ The model runs on the GPU only and stops if there is none.
 | File in `scripts/` | Job |
 | --- | --- |
 | `app.py`, `web/` | Upload page, reports, "Is this right?" |
-| `predictor.py`, `arch.py` | Judges one photo: DINOv2 is the main model, ResNet18 (v5) gives a second opinion |
+| `predictor.py`, `arch.py` | Judges one photo: DINOv2 is the main model, ResNet18 (v5) shades small photos and can give a second opinion |
 | `video.py`, `tracking.py` | Picks sharp frames and joins sightings of one defect into one finding |
 | `report.py`, `video_report.py`, `templates/` | Write the reports |
 | `common.py` | Names, colours and settings used everywhere |
@@ -55,7 +55,9 @@ Settings are in `config.json`: `image_stage` for photos and models, `video_stage
 ```
 python scripts/add_convid.py         # builds data/v6 (needs data/v5 and the ConViD dataset in Downloads)
 caffeinate -i python scripts/train_bd3.py --data data/v6 --arch dinov2_small --unfreeze 3 --lr 1e-3 --epochs 8 --balance --out runs/dino_v6
-caffeinate -i python scripts/compare_models.py --models runs/dino/best_model.pt runs/dino_v6/best_model.pt
+python scripts/add_corrections.py    # builds data/v7: adds your own photos and corrections
+caffeinate -i python scripts/train_bd3.py --data data/v7 --arch dinov2_small --init runs/dino_v6/best_model.pt --unfreeze 3 --lr 3e-4 --epochs 4 --balance --out runs/dino_v7
+caffeinate -i python scripts/compare_models.py --models runs/dino_v6/best_model.pt runs/dino_v7/best_model.pt
 ```
 
 ## Work on the code

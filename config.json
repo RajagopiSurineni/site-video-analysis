@@ -38,7 +38,7 @@
     "cloud_ai_allowed": "unknown: decision pending with client"
   },
   "image_stage": {
-    "model": "runs/dino/best_model.pt",
+    "model": "runs/dino_v7/best_model.pt",
     "threshold": 0.7,
     "tile_above_px": 640,
     "min_tile_px": 224,
@@ -46,8 +46,9 @@
     "tile_overlap": 0.25,
     "max_side_px": 2048,
     "port": 8000,
-    "clear_threshold": 0.7,
+    "clear_threshold": 0.8,
     "helper_model": "runs/v5/best_model.pt",
-    "helper_threshold": 0.8
+    "helper_threshold": 0.8,
+    "second_opinion": false
   }
 }

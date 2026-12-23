@@ -5,10 +5,10 @@
 
 How a video is processed
   1. The video is cut into short steps (config: video_stage.frames_per_second). The sharpest frame of each is used.
-  2. Each frame is checked exactly like a photo (predictor.py: DINOv2, with v5 as the second opinion).
+  2. Each frame is checked exactly like a photo (predictor.py).
   3. The camera movement between frames is measured, so one defect seen in many frames becomes ONE finding.
      A defect that is filmed again later is matched to the earlier finding by its picture (tracking.py).
-  4. Seen in 2 or more frames = a finding. Seen in one frame only, or only by the second model = "please check".
+  4. Seen in 2 or more frames = a finding. Seen in one frame only, or without a clear type = "please check".
   5. The report lists each finding with time, room, marked frame and close-up, and says what could not be checked
      (video_report.py).
 
@@ -206,7 +206,7 @@ def main():
         rooms = parse_rooms(a.rooms)
         _, length = probe(path)
         predictor = Predictor(threshold=a.threshold, helper=True)
-        helper = predictor.helper.model_path.parent.name if predictor.helper else "none"
+        helper = predictor.second_opinion_name or "none"
         print(f"Device: {predictor.device}   model: {predictor.model_path.parent.name}   second opinion: {helper}")
         print(f"Video: {path.name}, {clock(length)} long")
         folder = Path(a.out) if a.out else new_report_dir(a.title or path.stem)

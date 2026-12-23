@@ -165,7 +165,7 @@ def write(folder, findings, timeline, length, rooms, predictor, details, min_fra
         "length": round(max(length, read_to), 1),
         "created": now(),
         "model": relative(predictor.model_path),
-        "helper": predictor.helper.model_path.parent.name if predictor.helper else None,
+        "helper": predictor.second_opinion_name,
         "threshold": predictor.threshold,
         "device": str(predictor.device),
         "images": len(timeline),

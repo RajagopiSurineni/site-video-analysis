@@ -70,10 +70,12 @@ def test_second_model_marks_please_check(model):
     assert (r["status"], r["primary"]) == ("unsure", "check")
 
 
-def test_second_model_can_be_left_out(model):
-    model.helper = None
-    r = model.analyse(wall((1000, 700), [("helper_only", (820, 520, 950, 650))]))
-    assert r["status"] == "no_defect"
+def test_second_opinion_can_be_switched_off(model):
+    photo = wall((1000, 700), [("helper_only", (820, 520, 950, 650))])
+    model.second_opinion = False
+    assert model.analyse(photo)["status"] == "no_defect"
+    model.second_opinion, model.helper = True, None
+    assert model.analyse(photo)["status"] == "no_defect"
 
 
 def test_second_model_is_ignored_where_it_is_not_a_wall(model):
